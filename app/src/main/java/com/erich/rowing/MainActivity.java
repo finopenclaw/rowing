@@ -523,33 +523,32 @@ public class MainActivity extends Activity {
     // FTMS-Parsing
     // ==================================================================
     static class Row {
-        double rate, avgRate, dist, speed, avgSpeed, pace, avgPace, resistance;
-        int strokes, hr, elapsed, totalEnergy;
-        boolean hasDist, hasSpeed, hasStrokes, hasElapsed;
+        double rate, dist, resistance, elapsed;
+        int strokes;
+        boolean hasDist, hasStrokes, hasElapsed;
     }
 
+    /** Layout dieses Geräts (ermittelt aus Rohbytes, 22 B = flags + 20 B):
+     *  d[0] Rate (0.5/min) · d[1..2] Stroke Count · d[3..5] Total Distance (m)
+     *  d[6..7] Split inst · d[8..9] Split avg · d[10..11] Resistance (0.1)
+     *  d[12..16] Energy (total/h/min) · d[17] MET (0.1) · d[18..19] Elapsed (s)
+     */
     static Row parse(byte[] b) {
         Row r = new Row();
+        if (b.length < 22) return r;
         ByteBuffer bb = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
-        int flags = bb.getShort() & 0xFFFF;
-        r.rate = (bb.get() & 0xFF) * 0.5;
-        if ((flags & 0x0002) != 0) r.avgRate = (bb.get() & 0xFF) * 0.5;
-        if ((flags & 0x0004) != 0) {
-            int v = (bb.get() & 0xFF) | ((bb.get() & 0xFF) << 8) | ((bb.get() & 0xFF) << 16);
-            r.dist = v; r.hasDist = true;
-        }
-        if ((flags & 0x0008) != 0) { r.speed = (bb.getShort() & 0xFFFF) * 0.01; r.hasSpeed = true; }
-        if ((flags & 0x0010) != 0) r.avgSpeed = (bb.getShort() & 0xFFFF) * 0.01;
-        if ((flags & 0x0020) != 0) { r.strokes = bb.getShort() & 0xFFFF; r.hasStrokes = true; }
-        if ((flags & 0x0040) != 0) r.pace = (bb.getShort() & 0xFFFF) * 0.01;
-        if ((flags & 0x0080) != 0) r.avgPace = (bb.getShort() & 0xFFFF) * 0.01;
-        if ((flags & 0x0100) != 0) r.resistance = bb.getShort() * 0.1;
-        if ((flags & 0x0200) != 0) r.totalEnergy = bb.getShort() & 0xFFFF;
-        if ((flags & 0x0400) != 0) bb.getShort();
-        if ((flags & 0x0800) != 0) bb.get();
-        if ((flags & 0x1000) != 0) r.hr = bb.get() & 0xFF;
-        if ((flags & 0x2000) != 0) { r.elapsed = bb.getShort() & 0xFFFF; r.hasElapsed = true; }
-        if ((flags & 0x4000) != 0) bb.getShort();
+        bb.getShort();                       // flags
+        r.rate = (bb.get() & 0xFF) * 0.5;    // d[0]
+        r.strokes = bb.getShort() & 0xFFFF;  // d[1..2]
+        r.hasStrokes = true;
+        int d0 = bb.get() & 0xFF, d1 = bb.get() & 0xFF, d2 = bb.get() & 0xFF;
+        r.dist = d0 | (d1 << 8) | (d2 << 16); r.hasDist = true;   // d[3..5]
+        bb.getShort(); bb.getShort();        // d[6..9] splits
+        r.resistance = bb.getShort() * 0.1;  // d[10..11]
+        bb.getShort(); bb.getShort(); bb.get(); // d[12..16] energy
+        bb.get();                            // d[17] MET
+        r.elapsed = bb.getShort() & 0xFFFF;  // d[18..19]
+        r.hasElapsed = true;
         return r;
     }
 
@@ -561,20 +560,35 @@ public class MainActivity extends Activity {
         return sb.toString().trim();
     }
 
+    long lastNotifyMs = 0;
+    double lastNotifyDist = 0;
+    double emaSpeed = 0;
+
     void handleData(byte[] value) {
         if (value == null || value.length < 3) return;
         if (rawLogCount < 40) { rawLogCount++; log("raw(" + value.length + "): " + hex(value)); }
         Row r;
         try { r = parse(value); } catch (Exception e) { log("Parse-Fehler: " + e); return; }
-        if (sessionStartMs == 0 && (r.dist > 0 || r.rate > 0)) sessionStartMs = System.currentTimeMillis();
-        if (r.hasDist) lastDist = r.dist;
-        if (r.hasSpeed) lastSpeed = r.speed;
+        long now = System.currentTimeMillis();
+        if (sessionStartMs == 0 && (r.dist > 0 || r.rate > 0)) sessionStartMs = now;
+        if (r.hasDist) {
+            if (lastNotifyMs > 0 && now > lastNotifyMs && r.dist >= lastNotifyDist) {
+                double dt = (now - lastNotifyMs) / 1000.0;
+                if (dt > 0.05 && dt < 5) {
+                    double v = (r.dist - lastNotifyDist) / dt * 3.6; // km/h
+                    emaSpeed = emaSpeed == 0 ? v : emaSpeed * 0.75 + v * 0.25;
+                    lastSpeed = emaSpeed;
+                }
+            }
+            lastNotifyMs = now; lastNotifyDist = r.dist;
+            lastDist = r.dist;
+        }
         lastRate = r.rate;
         if (r.hasStrokes) lastStrokes = r.strokes;
         runOnUiThread(() -> {
             tvDist.setText(Math.round(lastDist) + " m");
-            tvSpeed.setText(lastSpeed > 0 ? String.format(Locale.GERMAN, "%.1f", lastSpeed) : "–");
-            tvPace.setText(lastSpeed > 0 ? fmtPace(1800.0 / lastSpeed) : "–");
+            tvSpeed.setText(lastSpeed > 0.05 ? String.format(Locale.GERMAN, "%.1f", lastSpeed) : "–");
+            tvPace.setText(lastSpeed > 0.05 ? fmtPace(1800.0 / lastSpeed) : "–");
             tvRate.setText(String.format(Locale.GERMAN, "%.1f", lastRate));
             tvStrokes.setText(String.valueOf(lastStrokes));
         });
