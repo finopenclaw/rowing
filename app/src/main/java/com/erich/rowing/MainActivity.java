@@ -16,6 +16,7 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -343,6 +344,19 @@ public class MainActivity extends Activity {
         diagCard.addView(tv("DIAGNOSE", 12, LABEL, true));
         tvLog = tv("", 10, LABEL, false);
         diagCard.addView(tvLog);
+        Button btnShare = new Button(this);
+        btnShare.setText("Diagnose-Log teilen");
+        btnShare.setAllCaps(false);
+        btnShare.setTextSize(13);
+        btnShare.setTextColor(BLUE);
+        btnShare.setBackground(roundBg(0xFFEAF3FF, 12));
+        btnShare.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, tvLog.getText().toString());
+            startActivity(Intent.createChooser(i, "Log teilen"));
+        });
+        diagCard.addView(btnShare);
         root.addView(diagCard);
 
         setContentView(sv);
@@ -451,6 +465,7 @@ public class MainActivity extends Activity {
     };
 
     void connectTo(BluetoothDevice dev) {
+        rawLogCount = 0;
         log("verbinde …");
         gatt = dev.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
     }
@@ -548,7 +563,7 @@ public class MainActivity extends Activity {
 
     void handleData(byte[] value) {
         if (value == null || value.length < 3) return;
-        if (rawLogCount < 10) { rawLogCount++; log("raw(" + value.length + "): " + hex(value)); }
+        if (rawLogCount < 40) { rawLogCount++; log("raw(" + value.length + "): " + hex(value)); }
         Row r;
         try { r = parse(value); } catch (Exception e) { log("Parse-Fehler: " + e); return; }
         if (sessionStartMs == 0 && (r.dist > 0 || r.rate > 0)) sessionStartMs = System.currentTimeMillis();
