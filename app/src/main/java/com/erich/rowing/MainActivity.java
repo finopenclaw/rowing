@@ -92,6 +92,9 @@ public class MainActivity extends Activity {
 
     // ---------- race ----------
     boolean raceActive = false;
+    boolean counting = false;
+    long countdownStartMs = 0;
+    int lastGhostLogSec = -1;
     double raceDistTarget = 2000;
     double raceBaseline = 0;
     long raceStartMs = 0;
@@ -105,7 +108,18 @@ public class MainActivity extends Activity {
         @Override public void run() {
             if (connected) {
                 if (sessionStartMs > 0) tvTime.setText(fmtTime((System.currentTimeMillis() - sessionStartMs) / 1000.0));
-                if (raceActive) updateRace();
+                if (counting) {
+                    long left = 3000 - (System.currentTimeMillis() - countdownStartMs);
+                    if (left <= 0) {
+                        counting = false;
+                        raceBaseline = lastDist;
+                        raceStartMs = System.currentTimeMillis();
+                        raceActive = true;
+                        updateRace();
+                    } else {
+                        tvRaceTime.setText(String.valueOf((left + 999) / 1000));
+                    }
+                } else if (raceActive) updateRace();
             }
             handler.postDelayed(this, 100);
         }
@@ -394,7 +408,16 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> tvLog.append(line + "\n"));
     }
 
-    private void setConn(final String s) { runOnUiThread(() -> tvConn.setText(s)); }
+    private void setConn(final String s) {
+        runOnUiThread(() -> {
+            tvConn.setText(s);
+            boolean conn = s.startsWith("verbunden");
+            boolean busy = s.startsWith("suche") || s.startsWith("verbinde");
+            btnConnect.setText(conn ? "Verbunden ✓" : (busy ? "Verbinde …" : "Verbinden"));
+            btnConnect.setEnabled(!conn && !busy);
+            btnConnect.setAlpha(conn ? 0.6f : (busy ? 0.5f : 1f));
+        });
+    }
 
     // ==================================================================
     // Berechtigungen + Scan
@@ -727,19 +750,29 @@ public class MainActivity extends Activity {
     // Rennen
     // ==================================================================
     void startRace() {
+        if (raceActive || counting) return;
         raceDistTarget = selectedDistance();
-        raceBaseline = lastDist;
-        raceStartMs = System.currentTimeMillis();
-        raceActive = true;
+        updateGhostLabels();
+        log("Rennen " + (int) raceDistTarget + " m – Countdown; Bestzeiten: " + bestsFor(raceDistTarget));
+        counting = true;
+        countdownStartMs = System.currentTimeMillis();
         btnStart.setEnabled(false);
         btnStop.setEnabled(true);
         btnStart.setAlpha(0.4f);
         btnStop.setAlpha(1f);
-        updateGhostLabels();
-        updateRace();
+        tvRaceTime.setText("3");
     }
 
     void stopRace(boolean abort) {
+        if (counting) {
+            counting = false;
+            btnStart.setEnabled(true);
+            btnStop.setEnabled(false);
+            btnStart.setAlpha(1f);
+            btnStop.setAlpha(0.4f);
+            tvRaceTime.setText("0:00,0");
+            return;
+        }
         if (!raceActive) return;
         raceActive = false;
         btnStart.setEnabled(true);
@@ -773,8 +806,15 @@ public class MainActivity extends Activity {
         moveCanoe(canoeYou, pct);
         List<Double> t = bestsFor(raceDistTarget);
         for (int i = 0; i < 3; i++) {
-            if (i < t.size() && t.get(i) > 0) moveCanoe(canoe[i], elapsed / t.get(i) * 100);
+            if (i < t.size() && t.get(i) > 5) moveCanoe(canoe[i], elapsed / t.get(i) * 100);
             else moveCanoe(canoe[i], 0);
+        }
+        int sec = (int) elapsed;
+        if (sec != lastGhostLogSec && sec % 2 == 0) {
+            lastGhostLogSec = sec;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(3, t.size()); i++) sb.append(String.format(Locale.GERMAN, "G%d=%.0f%% ", i + 1, Math.min(100, elapsed / t.get(i) * 100)));
+            log("rennen t=" + sec + " dist=" + Math.round(dist) + " " + sb);
         }
         if (dist >= raceDistTarget) stopRace(false);
     }
