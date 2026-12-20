@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
     boolean filteredScan = true;
 
     // ---------- data ----------
-    double lastDist = 0, lastSpeed = 0, lastRate = 0;
+    double lastDist = 0, lastSpeed = 0, lastRate = 0, lastPace = 0;
     int lastStrokes = 0;
     long sessionStartMs = 0;
 
@@ -524,7 +524,7 @@ public class MainActivity extends Activity {
     // ==================================================================
     static class Row {
         double rate, dist, resistance, elapsed;
-        int strokes;
+        int strokes, pace, power;
         boolean hasDist, hasStrokes, hasElapsed;
     }
 
@@ -543,7 +543,8 @@ public class MainActivity extends Activity {
         r.hasStrokes = true;
         int d0 = bb.get() & 0xFF, d1 = bb.get() & 0xFF, d2 = bb.get() & 0xFF;
         r.dist = d0 | (d1 << 8) | (d2 << 16); r.hasDist = true;   // d[3..5]
-        bb.getShort(); bb.getShort();        // d[6..9] splits
+        r.pace = bb.getShort() & 0xFFFF;     // d[6..7] Pace (s/500m)
+        r.power = bb.getShort() & 0xFFFF;    // d[8..9] Power (W)
         r.resistance = bb.getShort() * 0.1;  // d[10..11]
         bb.getShort(); bb.getShort(); bb.get(); // d[12..16] energy
         bb.get();                            // d[17] MET
@@ -560,9 +561,8 @@ public class MainActivity extends Activity {
         return sb.toString().trim();
     }
 
-    long lastNotifyMs = 0;
-    double lastNotifyDist = 0;
-    double emaSpeed = 0;
+    final java.util.ArrayList<double[]> hist = new java.util.ArrayList<>(); // [tMs, dist, strokes]
+    double derivedRate = 0;
 
     void handleData(byte[] value) {
         if (value == null || value.length < 3) return;
@@ -571,25 +571,34 @@ public class MainActivity extends Activity {
         try { r = parse(value); } catch (Exception e) { log("Parse-Fehler: " + e); return; }
         long now = System.currentTimeMillis();
         if (sessionStartMs == 0 && (r.dist > 0 || r.rate > 0)) sessionStartMs = now;
-        if (r.hasDist) {
-            if (lastNotifyMs > 0 && now > lastNotifyMs && r.dist >= lastNotifyDist) {
-                double dt = (now - lastNotifyMs) / 1000.0;
-                if (dt > 0.05 && dt < 5) {
-                    double v = (r.dist - lastNotifyDist) / dt * 3.6; // km/h
-                    emaSpeed = emaSpeed == 0 ? v : emaSpeed * 0.75 + v * 0.25;
-                    lastSpeed = emaSpeed;
-                }
-            }
-            lastNotifyMs = now; lastNotifyDist = r.dist;
-            lastDist = r.dist;
-        }
+        if (r.hasDist) lastDist = r.dist;
+        if (r.pace > 0) { lastPace = r.pace; lastSpeed = 1800.0 / r.pace; }
         lastRate = r.rate;
         if (r.hasStrokes) lastStrokes = r.strokes;
+
+        hist.add(new double[]{now, r.dist, r.strokes});
+        while (hist.size() > 2 && now - (long) hist.get(0)[0] > 8000) hist.remove(0);
+
+        double refT = -1, refD = 0, refS = 0;
+        for (double[] h : hist) {
+            if (now - (long) h[0] >= 2000) { refT = h[0]; refD = h[1]; refS = h[2]; }
+            else break;
+        }
+        if (refT > 0) {
+            double dt = (now - refT) / 1000.0;
+            if (dt > 0.5) {
+                if (r.dist >= refD) lastSpeed = Math.max(0, (r.dist - refD) / dt * 3.6);
+                if (r.strokes >= refS) derivedRate = Math.max(0, (r.strokes - refS) / dt * 60.0);
+            }
+        }
+
+        final double sp = lastSpeed;
+        final double rateShow = lastRate > 0.05 ? lastRate : derivedRate;
         runOnUiThread(() -> {
             tvDist.setText(Math.round(lastDist) + " m");
-            tvSpeed.setText(lastSpeed > 0.05 ? String.format(Locale.GERMAN, "%.1f", lastSpeed) : "–");
-            tvPace.setText(lastSpeed > 0.05 ? fmtPace(1800.0 / lastSpeed) : "–");
-            tvRate.setText(String.format(Locale.GERMAN, "%.1f", lastRate));
+            tvSpeed.setText(sp > 0.05 ? String.format(Locale.GERMAN, "%.1f", sp) : "–");
+            tvPace.setText(lastPace > 0 ? fmtPace(lastPace) : (sp > 0.05 ? fmtPace(1800.0 / sp) : "–"));
+            tvRate.setText(String.format(Locale.GERMAN, "%.1f", rateShow));
             tvStrokes.setText(String.valueOf(lastStrokes));
         });
     }
