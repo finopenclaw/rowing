@@ -739,6 +739,7 @@ public class MainActivity extends Activity {
     }
 
     void updateGhostLabels() {
+        if (raceActive || counting) return;
         List<Double> t = bestsFor(selectedDistance());
         String[] medals = {"🥇", "🥈", "🥉"};
         for (int i = 0; i < 3; i++) {
@@ -809,6 +810,20 @@ public class MainActivity extends Activity {
             if (i < t.size() && t.get(i) > 5) moveCanoe(canoe[i], elapsed / t.get(i) * 100);
             else moveCanoe(canoe[i], 0);
         }
+        String[] medals = {"🥇", "🥈", "🥉"};
+        for (int i = 0; i < 3; i++) {
+            if (i < t.size() && t.get(i) > 5) {
+                double target = t.get(i) * pct / 100.0;      // lineare Sollzeit bei aktuellem Fortschritt
+                double delta = elapsed - target;
+                String sign = delta >= 0 ? "+" : "−";
+                tvGhostBest[i].setText(medals[i] + " " + fmtTimeTenth(t.get(i))
+                        + " · Soll " + fmtTimeTenth(target)
+                        + "  " + sign + String.format(Locale.GERMAN, "%.1f", Math.abs(delta)) + " s");
+            } else {
+                tvGhostBest[i].setText(medals[i] + " –");
+            }
+        }
+
         int sec = (int) elapsed;
         if (sec != lastGhostLogSec && sec % 2 == 0) {
             lastGhostLogSec = sec;
