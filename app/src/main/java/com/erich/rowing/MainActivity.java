@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         loadBests();
         buildUi();
         renderBestList();
