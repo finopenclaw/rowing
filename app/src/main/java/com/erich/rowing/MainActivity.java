@@ -71,9 +71,9 @@ public class MainActivity extends Activity {
     FrameLayout track;
     TextView canoeYou;
     TextView[] canoe = new TextView[3];
-    TextView[] seg = new TextView[6];
-    int[] segDist = {500, 1000, 2000, 5000, 6000, 10000};
-    int selectedIndex = 2;
+    TextView[] seg = new TextView[7];
+    int[] segDist = {200, 500, 1000, 2000, 5000, 6000, 10000};
+    int selectedIndex = 3;
     int trackWidth = 0;
 
     // ---------- BLE ----------
