@@ -18,6 +18,7 @@ import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -31,6 +32,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -65,7 +67,8 @@ public class MainActivity extends Activity {
 
     // ---------- UI ----------
     TextView tvConn, tvTime, tvDist, tvSpeed, tvPace, tvRate, tvStrokes;
-    TextView tvRaceInfo, tvRaceTime, tvBest, tvHist, tvLog;
+    TextView tvRaceInfo, tvRaceTime, tvBest, tvHist, tvLog, tvBestLine;
+    ProgressBar pbBest;
     TextView[] tvGhostBest = new TextView[3];
     Button btnConnect, btnStart, btnStop;
     FrameLayout track;
@@ -330,6 +333,13 @@ public class MainActivity extends Activity {
         track.addView(canoeYou, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
         track.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> trackWidth = r - l);
         race.addView(track);
+
+        tvBestLine = tv("Bestzeit: –", 13, LABEL, false);
+        race.addView(tvBestLine);
+        pbBest = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbBest.setMax(100);
+        pbBest.setProgressTintList(ColorStateList.valueOf(PURPLE));
+        race.addView(pbBest);
 
         tvRaceInfo = tv("0 / 2000 m (0 %)", 15, LABEL, false);
         race.addView(tvRaceInfo);
@@ -754,11 +764,15 @@ public class MainActivity extends Activity {
         if (t.isEmpty() || t.get(0) <= 5) {
             tvGhostBest[0].setText("Tempo-Linie: keine Bestzeit");
             tvGhostBest[1].setText("Soll: –");
+            tvBestLine.setText("Bestzeit: –");
+            pbBest.setProgress(0);
         } else {
             double b = t.get(0);
             tvGhostBest[0].setText("Linie: ¼ " + fmtTimeTenth(b / 4) + " · ½ " + fmtTimeTenth(b / 2)
                     + " · ¾ " + fmtTimeTenth(b * 0.75) + " · " + fmtTimeTenth(b));
             tvGhostBest[1].setText("Soll: Bestzeit " + fmtTimeTenth(b));
+            tvBestLine.setText("Bestzeit " + fmtTimeTenth(b));
+            pbBest.setProgress(0);
         }
     }
 
@@ -830,8 +844,13 @@ public class MainActivity extends Activity {
                     + " · ¾ " + fmtTimeTenth(b * 0.75) + " · " + fmtTimeTenth(b));
             tvGhostBest[1].setText("Soll " + fmtTimeTenth(target) + "  " + sign
                     + String.format(Locale.GERMAN, "%.1f", Math.abs(delta)) + " s");
+            double bpct = Math.min(100, elapsed / b * 100);
+            pbBest.setProgress((int) bpct);
+            tvBestLine.setText("Bestzeit " + fmtTimeTenth(b) + " · " + String.format(Locale.GERMAN, "%.0f %%", bpct));
         } else {
             tvGhostBest[1].setText("Soll: –");
+            pbBest.setProgress(0);
+            tvBestLine.setText("Bestzeit: –");
         }
 
         int sec = (int) elapsed;
