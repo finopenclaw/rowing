@@ -148,6 +148,20 @@ public class MainActivity extends Activity {
         handler.postDelayed(ticker, 100);
     }
 
+    @Override protected void onStop() {
+        super.onStop();
+        handler.removeCallbacks(ticker);
+        if (scanning) { try { scanner.stopScan(scanCallback); } catch (Exception ignored) {} scanning = false; }
+        if (gatt != null) { try { gatt.disconnect(); gatt.close(); } catch (Exception ignored) {} gatt = null; }
+        connected = false; raceActive = false; counting = false;
+        setConn("getrennt");
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        handler.postDelayed(ticker, 100);
+    }
+
     @Override protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(ticker);
@@ -314,10 +328,6 @@ public class MainActivity extends Activity {
 
         canoeYou = canoeView(30, 1.0f);
         track.addView(canoeYou, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
-        for (int i = 0; i < 3; i++) {
-            canoe[i] = canoeView(22, 0.45f);
-            track.addView(canoe[i], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
-        }
         track.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> trackWidth = r - l);
         race.addView(track);
 
@@ -326,10 +336,10 @@ public class MainActivity extends Activity {
         tvRaceTime = tv("0:00,0", 28, TEXT, true);
         race.addView(tvRaceTime);
 
-        tvGhostBest[0] = tv("🥇 –", 14, LABEL, false);
-        tvGhostBest[1] = tv("🥈 –", 14, LABEL, false);
-        tvGhostBest[2] = tv("🥉 –", 14, LABEL, false);
-        for (TextView g : tvGhostBest) race.addView(g);
+        tvGhostBest[0] = tv("Linie: –", 13, LABEL, false);
+        tvGhostBest[1] = tv("Soll: –", 18, TEXT, true);
+        race.addView(tvGhostBest[0]);
+        race.addView(tvGhostBest[1]);
         root.addView(race);
 
         // Bestzeiten
@@ -741,9 +751,14 @@ public class MainActivity extends Activity {
     void updateGhostLabels() {
         if (raceActive || counting) return;
         List<Double> t = bestsFor(selectedDistance());
-        String[] medals = {"🥇", "🥈", "🥉"};
-        for (int i = 0; i < 3; i++) {
-            tvGhostBest[i].setText(medals[i] + " " + (i < t.size() ? fmtTimeTenth(t.get(i)) : "–"));
+        if (t.isEmpty() || t.get(0) <= 5) {
+            tvGhostBest[0].setText("Tempo-Linie: keine Bestzeit");
+            tvGhostBest[1].setText("Soll: –");
+        } else {
+            double b = t.get(0);
+            tvGhostBest[0].setText("Linie: ¼ " + fmtTimeTenth(b / 4) + " · ½ " + fmtTimeTenth(b / 2)
+                    + " · ¾ " + fmtTimeTenth(b * 0.75) + " · " + fmtTimeTenth(b));
+            tvGhostBest[1].setText("Soll: Bestzeit " + fmtTimeTenth(b));
         }
     }
 
@@ -806,30 +821,23 @@ public class MainActivity extends Activity {
         tvRaceTime.setText(fmtTimeTenth(elapsed));
         moveCanoe(canoeYou, pct);
         List<Double> t = bestsFor(raceDistTarget);
-        for (int i = 0; i < 3; i++) {
-            if (i < t.size() && t.get(i) > 5) moveCanoe(canoe[i], elapsed / t.get(i) * 100);
-            else moveCanoe(canoe[i], 0);
-        }
-        String[] medals = {"🥇", "🥈", "🥉"};
-        for (int i = 0; i < 3; i++) {
-            if (i < t.size() && t.get(i) > 5) {
-                double target = t.get(i) * pct / 100.0;      // lineare Sollzeit bei aktuellem Fortschritt
-                double delta = elapsed - target;
-                String sign = delta >= 0 ? "+" : "−";
-                tvGhostBest[i].setText(medals[i] + " " + fmtTimeTenth(t.get(i))
-                        + " · Soll " + fmtTimeTenth(target)
-                        + "  " + sign + String.format(Locale.GERMAN, "%.1f", Math.abs(delta)) + " s");
-            } else {
-                tvGhostBest[i].setText(medals[i] + " –");
-            }
+        if (!t.isEmpty() && t.get(0) > 5) {
+            double b = t.get(0);
+            double target = b * pct / 100.0;   // lineare Sollzeit bei aktuellem Fortschritt
+            double delta = elapsed - target;
+            String sign = delta >= 0 ? "+" : "−";
+            tvGhostBest[0].setText("Linie: ¼ " + fmtTimeTenth(b / 4) + " · ½ " + fmtTimeTenth(b / 2)
+                    + " · ¾ " + fmtTimeTenth(b * 0.75) + " · " + fmtTimeTenth(b));
+            tvGhostBest[1].setText("Soll " + fmtTimeTenth(target) + "  " + sign
+                    + String.format(Locale.GERMAN, "%.1f", Math.abs(delta)) + " s");
+        } else {
+            tvGhostBest[1].setText("Soll: –");
         }
 
         int sec = (int) elapsed;
         if (sec != lastGhostLogSec && sec % 2 == 0) {
             lastGhostLogSec = sec;
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < Math.min(3, t.size()); i++) sb.append(String.format(Locale.GERMAN, "G%d=%.0f%% ", i + 1, Math.min(100, elapsed / t.get(i) * 100)));
-            log("rennen t=" + sec + " dist=" + Math.round(dist) + " " + sb);
+            log("rennen t=" + sec + " dist=" + Math.round(dist) + " pct=" + Math.round(pct));
         }
         if (dist >= raceDistTarget) stopRace(false);
     }
