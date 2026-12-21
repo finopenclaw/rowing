@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
     TextView[] tvGhostBest = new TextView[3];
     Button btnConnect, btnStart, btnStop;
     FrameLayout track;
+    RingView ring;
+    SparkView spark;
     TextView canoeYou;
     TextView[] canoe = new TextView[3];
     TextView[] seg = new TextView[7];
@@ -239,51 +241,79 @@ public class MainActivity extends Activity {
         sv.setBackgroundColor(BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(20), dp(16), dp(32));
+        root.setPadding(dp(18), dp(22), dp(18), dp(36));
         sv.addView(root);
 
-        // Titel + Verbindungsstatus
+        // Header
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = tv("Rudern", 30, TEXT, true);
-        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tvConn = tv("nicht verbunden", 13, LABEL, false);
-        tvConn.setGravity(Gravity.END);
+        head.addView(tv("Rudern", 32, TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvConn = tv("nicht verbunden", 12, LABEL, false);
+        tvConn.setPadding(dp(10), dp(5), dp(10), dp(5));
+        tvConn.setBackground(roundBg(0xFFE9E9EE, 12));
         head.addView(tvConn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(head);
 
-        // Live-Karte
-        LinearLayout live = card();
-        LinearLayout r1 = new LinearLayout(this);
-        tvTime = tv("0:00", 24, TEXT, true);
-        tvDist = tv("0 m", 24, TEXT, true);
-        r1.addView(metricTile("Zeit", tvTime));
-        r1.addView(metricTile("Distanz", tvDist));
-        live.addView(r1);
-        LinearLayout r2 = new LinearLayout(this);
-        tvSpeed = tv("–", 24, TEXT, true);
-        tvPace = tv("–", 24, TEXT, true);
-        r2.addView(metricTile("Speed (km/h)", tvSpeed));
-        r2.addView(metricTile("Pace /500 m", tvPace));
-        live.addView(r2);
-        LinearLayout r3 = new LinearLayout(this);
-        tvRate = tv("0", 24, TEXT, true);
-        tvStrokes = tv("0", 24, TEXT, true);
-        r3.addView(metricTile("Kadenz (spm)", tvRate));
-        r3.addView(metricTile("Schläge", tvStrokes));
-        live.addView(r3);
+        // Hero-Karte mit Ring
+        LinearLayout hero = card();
+        FrameLayout ringWrap = new FrameLayout(this);
+        LinearLayout.LayoutParams rwlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
+        ringWrap.setLayoutParams(rwlp);
+
+        ring = new RingView(this);
+        FrameLayout.LayoutParams ringLp = new FrameLayout.LayoutParams(dp(236), dp(236), Gravity.CENTER);
+        ringWrap.addView(ring, ringLp);
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER);
+        tvTime = tv("0:00", 46, TEXT, true);
+        tvTime.setGravity(Gravity.CENTER);
+        center.addView(tvTime);
+        tvDist = tv("0 m", 20, LABEL, false);
+        tvDist.setGravity(Gravity.CENTER);
+        center.addView(tvDist);
+        tvRaceInfo = tv("", 13, LABEL, false);
+        tvRaceInfo.setGravity(Gravity.CENTER);
+        center.addView(tvRaceInfo);
+        ringWrap.addView(center, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        hero.addView(ringWrap);
+
         btnConnect = pill("Verbinden", BLUE);
         LinearLayout.LayoutParams bcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bcp.setMargins(0, dp(10), 0, 0);
+        bcp.setMargins(0, dp(6), 0, 0);
         btnConnect.setLayoutParams(bcp);
         btnConnect.setOnClickListener(v -> ensurePermissionsAndScan());
-        live.addView(btnConnect);
+        hero.addView(btnConnect);
+        root.addView(hero);
+
+        // Messwerte + Tempo-Kurve
+        LinearLayout live = card();
+        LinearLayout r1 = new LinearLayout(this);
+        tvSpeed = tv("–", 26, TEXT, true);
+        tvPace = tv("–", 26, TEXT, true);
+        r1.addView(metricTile("Speed (km/h)", tvSpeed));
+        r1.addView(metricTile("Pace /500 m", tvPace));
+        live.addView(r1);
+        LinearLayout r2 = new LinearLayout(this);
+        tvRate = tv("0", 26, TEXT, true);
+        tvStrokes = tv("0", 26, TEXT, true);
+        r2.addView(metricTile("Kadenz (spm)", tvRate));
+        r2.addView(metricTile("Schläge", tvStrokes));
+        live.addView(r2);
+
+        live.addView(tv("TEMPO (2 MIN)", 11, LABEL, true));
+        spark = new SparkView(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        slp.setMargins(0, dp(4), 0, dp(4));
+        spark.setLayoutParams(slp);
+        live.addView(spark);
         root.addView(live);
 
         // Renn-Karte
         LinearLayout race = card();
-        race.addView(tv("RENNEN", 12, LABEL, true));
+        race.addView(tv("RENNEN", 11, LABEL, true));
 
         LinearLayout segmented = new LinearLayout(this);
         segmented.setOrientation(LinearLayout.HORIZONTAL);
@@ -320,15 +350,17 @@ public class MainActivity extends Activity {
         raceBtns.addView(btnStop);
         race.addView(raceBtns);
 
-        // Regattastrecke mit Kanus
+        tvRaceTime = tv("0:00,0", 34, TEXT, true);
+        race.addView(tvRaceTime);
+
+        // Regattastrecke
         track = new FrameLayout(this);
-        track.setPadding(0, dp(18), 0, dp(6));
+        track.setPadding(0, dp(16), 0, dp(6));
         View water = new View(this);
         water.setBackground(roundBg(0xFFD1E7F5, 2));
         FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4), Gravity.CENTER_VERTICAL);
         wlp.setMargins(dp(14), 0, dp(14), 0);
         track.addView(water, wlp);
-
         canoeYou = canoeView(30, 1.0f);
         track.addView(canoeYou, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
         track.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> trackWidth = r - l);
@@ -341,11 +373,6 @@ public class MainActivity extends Activity {
         pbBest.setProgressTintList(ColorStateList.valueOf(PURPLE));
         race.addView(pbBest);
 
-        tvRaceInfo = tv("0 / 2000 m (0 %)", 15, LABEL, false);
-        race.addView(tvRaceInfo);
-        tvRaceTime = tv("0:00,0", 28, TEXT, true);
-        race.addView(tvRaceTime);
-
         tvGhostBest[0] = tv("Linie: –", 13, LABEL, false);
         tvGhostBest[1] = tv("Soll: –", 18, TEXT, true);
         race.addView(tvGhostBest[0]);
@@ -354,7 +381,7 @@ public class MainActivity extends Activity {
 
         // Bestzeiten
         LinearLayout bestCard = card();
-        bestCard.addView(tv("BESTZEITEN", 12, LABEL, true));
+        bestCard.addView(tv("BESTZEITEN", 11, LABEL, true));
         tvBest = tv("Noch keine Zeiten.", 15, TEXT, false);
         bestCard.addView(tvBest);
         Button btnClear = new Button(this);
@@ -369,14 +396,14 @@ public class MainActivity extends Activity {
 
         // Trainings
         LinearLayout histCard = card();
-        histCard.addView(tv("TRAININGS", 12, LABEL, true));
+        histCard.addView(tv("TRAININGS", 11, LABEL, true));
         tvHist = tv("Noch keine Trainings.", 13, LABEL, false);
         histCard.addView(tvHist);
         root.addView(histCard);
 
         // Diagnose
         LinearLayout diagCard = card();
-        diagCard.addView(tv("DIAGNOSE", 12, LABEL, true));
+        diagCard.addView(tv("DIAGNOSE", 11, LABEL, true));
         tvLog = tv("", 10, LABEL, false);
         diagCard.addView(tvLog);
         Button btnShare = new Button(this);
@@ -432,6 +459,8 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             tvConn.setText(s);
             boolean conn = s.startsWith("verbunden");
+            tvConn.setBackground(roundBg(conn ? 0xFFE7F8EE : 0xFFE9E9EE, 12));
+            tvConn.setTextColor(conn ? 0xFF1B8A4B : LABEL);
             boolean busy = s.startsWith("suche") || s.startsWith("verbinde");
             btnConnect.setText(conn ? "Verbunden ✓" : (busy ? "Verbinde …" : "Verbinden"));
             btnConnect.setEnabled(!conn && !busy);
@@ -616,7 +645,7 @@ public class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         if (sessionStartMs == 0 && (r.dist > 0 || r.rate > 0)) sessionStartMs = now;
         if (r.hasDist) lastDist = r.dist;
-        if (r.pace > 0) { lastPace = r.pace; lastSpeed = 1800.0 / r.pace; }
+        if (r.pace > 0) { lastPace = r.pace; lastSpeed = 1800.0 / r.pace; if (spark != null) spark.add((float) r.pace); }
         lastRate = r.rate;
         if (r.hasStrokes) lastStrokes = r.strokes;
 
@@ -794,6 +823,7 @@ public class MainActivity extends Activity {
     }
 
     void stopRace(boolean abort) {
+        if (ring != null) ring.setProgress(0f);
         if (counting) {
             counting = false;
             btnStart.setEnabled(true);
@@ -834,6 +864,7 @@ public class MainActivity extends Activity {
         tvRaceInfo.setText(String.format(Locale.GERMAN, "%d / %d m (%.0f %%)", Math.round(dist), (int) raceDistTarget, pct));
         tvRaceTime.setText(fmtTimeTenth(elapsed));
         moveCanoe(canoeYou, pct);
+        ring.setProgress((float) (pct / 100.0));
         List<Double> t = bestsFor(raceDistTarget);
         if (!t.isEmpty() && t.get(0) > 5) {
             double b = t.get(0);
